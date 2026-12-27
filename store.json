@@ -1,11 +1,11 @@
 {
-  "id": "airscope",
-  "name": "Airscope",
-  "repo": "its-ash/airscope",
+  "id": "radar",
+  "name": "Radar",
+  "repo": "its-ash/radar",
   "package": "com.itsash.airscope",
-  "tagline": "Wi-Fi analyzer: nearby networks, channel graphs, live signal and a dead-zone walk test.",
-  "description": "Airscope shows every Wi-Fi network around you with band, channel, signal strength, security and Wi-Fi standard. See how crowded each channel is, get a best-channel recommendation for your router, watch your connection live, and walk through your home to find weak spots. Everything runs on your phone, with no ads and no tracking.",
+  "tagline": "Wi-Fi analyzer, channel congestion graphs, signal walk test, LAN device scanner and intruder alerts.",
+  "description": "Radar shows everything happening on your Wi-Fi: nearby networks across 2.4/5/6 GHz, channel overlap graphs with best-channel advice, live RSSI gauge and room-by-room dead-zone walk test, plus a fast LAN device & port scanner with mDNS/SSDP/NetBIOS discovery, Wake-on-LAN, network topology map and background new-device alerts.",
   "category": "Tools",
   "icon": "assets/icon/logo-1024.png",
-  "homepage": "https://airscope.itsash.in/"
+  "homepage": "https://radar.itsash.in/"
 }

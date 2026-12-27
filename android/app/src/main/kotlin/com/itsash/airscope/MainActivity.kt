@@ -2,6 +2,7 @@ package com.itsash.airscope
 
 import android.content.Intent
 import android.location.LocationManager
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.provider.Settings
 import android.view.WindowManager
@@ -9,19 +10,15 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
+import java.net.InetAddress
+import java.util.concurrent.Executors
 
-/**
- * Wires the Dart side to WifiManager.
- *
- * Channels (names match `lib/platform/wifi_channel.dart`):
- * - `com.itsash.airscope/wifi` (method): `isWifiEnabled`, `isLocationEnabled`, `startScan`,
- *   `scanResults`, `openLocationSettings`, `openWifiSettings`, `keepScreenOn`.
- * - `com.itsash.airscope/scan` (events): `{success, results}` after each scan finishes.
- * - `com.itsash.airscope/connection` (events): the connected network, about once a second.
- */
 class MainActivity : FlutterActivity() {
     private var scanHandler: ScanStreamHandler? = null
     private var connectionHandler: ConnectionStreamHandler? = null
+    private val io = Executors.newFixedThreadPool(32)
+    private var lock: WifiManager.MulticastLock? = null
+    private val nsdBrowsers = mutableSetOf<NsdBrowser>()
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -54,6 +51,55 @@ class MainActivity : FlutterActivity() {
             }
         }
 
+        MethodChannel(messenger, "$CHANNEL/net").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "networkInfo" -> io.execute {
+                    val m = try { NetInfoReader.read(this)?.toMap() } catch (_: Exception) { null }
+                    runOnUiThread { result.success(m) }
+                }
+                "multicast" -> {
+                    setMulticast(call.arguments as? Boolean ?: false)
+                    result.success(null)
+                }
+                "ping" -> {
+                    val ip = call.argument<String>("ip")
+                    val timeout = call.argument<Int>("timeout") ?: 400
+                    io.execute {
+                        var ms = -1.0
+                        try {
+                            val t0 = System.nanoTime()
+                            if (InetAddress.getByName(ip).isReachable(timeout)) {
+                                ms = (System.nanoTime() - t0) / 1_000_000.0
+                            }
+                        } catch (_: Exception) {
+                        }
+                        runOnUiThread { result.success(ms) }
+                    }
+                }
+                "nsd" -> {
+                    val types = call.argument<List<String>>("types") ?: emptyList()
+                    val duration = (call.argument<Int>("duration") ?: 5000).toLong()
+                    val browser = NsdBrowser(this)
+                    nsdBrowsers.add(browser)
+                    browser.browse(types, duration) { hits ->
+                        nsdBrowsers.remove(browser)
+                        result.success(hits)
+                    }
+                }
+                "watch" -> {
+                    NetWatch.configure(
+                        this,
+                        call.argument<Boolean>("enabled") ?: false,
+                        call.argument<Int>("interval") ?: 60,
+                        call.argument<String>("key") ?: "",
+                        call.argument<List<String>>("known") ?: emptyList(),
+                    )
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
+
         scanHandler?.onCancel(null)
         connectionHandler?.onCancel(null)
         val scan = ScanStreamHandler(applicationContext, wifi).also { scanHandler = it }
@@ -62,11 +108,33 @@ class MainActivity : FlutterActivity() {
         EventChannel(messenger, "$CHANNEL/connection").setStreamHandler(connection)
     }
 
+    @Suppress("DEPRECATION")
+    private fun setMulticast(on: Boolean) {
+        try {
+            if (on) {
+                if (lock == null) {
+                    val wm = applicationContext.getSystemService(WIFI_SERVICE) as WifiManager
+                    lock = wm.createMulticastLock("radar").apply { setReferenceCounted(false) }
+                }
+                lock?.acquire()
+            } else {
+                lock?.release()
+            }
+        } catch (_: Exception) {
+        }
+    }
+
     override fun onDestroy() {
         scanHandler?.onCancel(null)
         connectionHandler?.onCancel(null)
         scanHandler = null
         connectionHandler = null
+        for (browser in nsdBrowsers.toList()) {
+            browser.stop()
+        }
+        nsdBrowsers.clear()
+        io.shutdownNow()
+        setMulticast(false)
         super.onDestroy()
     }
 
